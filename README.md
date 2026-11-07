@@ -29,16 +29,3 @@ The Pi's CAN controller is on CAN1, the drive-critical bus. See `docs/pi-setup.m
 | `tests/host/` | C tests for bootloader logic, built on a laptop |
 | `tests/pi/` | Python tests for the flasher and packer |
 | `tests/e2e/` | Pi flasher against the bootloader over a virtual CAN bus |
-
-## Schedule
-
-Target: done by week 2 of winter quarter (mid-January 2027).
-
-| By | Done |
-|---|---|
-| Nov 14 | Decisions: CAN bus and IDs, classic CAN or FD, CM5 variant, sound size |
-| End of fall | Bootloader and Pi flasher working against each other on a laptop (virtual CAN), with CRC fallback |
-| Winter break | Running on a real VCU V2 with a CM5 |
-| Week 2 winter | In mk12-vcu, full update done on the car |
-
-In scope: A/B slots, CRC fallback, session timeout, safe-state check. Deferred: trial boot with watchdog recovery, image signing, Wi-Fi/4G delivery.
