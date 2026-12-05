@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mk12-ota-host"
+version = "0.1.0"
+description = "MK12 OTA python-can transport prototype, simulation protocol only"
+requires-python = ">=3.10"
+dependencies = ["python-can>=4.3,<5"]
+
+[tool.setuptools]
+package-dir = {"" = "pi"}
+
+[tool.setuptools.packages.find]
+where = ["pi"]
+include = ["ota_can*"]
