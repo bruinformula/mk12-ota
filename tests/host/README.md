@@ -19,3 +19,20 @@ address map; image parsing, fake-flash slot selection and metadata recovery test
 are still to be implemented.
 
 Cover: slot choice, CRC fallback, bad/missing header, oversize image, out-of-order or repeated chunks, timeout, and that the C CRC matches the Python packer.
+
+## Draft image header layout
+
+From the repository root:
+
+```sh
+mkdir -p build/host
+gcc -std=c11 -Wall -Wextra -Werror -pedantic -Iprotocol tests/host/test_image_header_layout.c -o build/host/test_image_header_layout
+./build/host/test_image_header_layout
+```
+
+Expected output: `PASS: image header layout matches draft format version 1`.
+This compile-time contract test checks every field's location and width, the
+flag values, reserved regions, and header CRC coverage. It also includes the
+shared header twice to check its include guard. Parsing, CRC calculation,
+flag validation and image rejection are separate behavior tests to implement
+with the parser. These layout checks do not establish bootloader behavior.
