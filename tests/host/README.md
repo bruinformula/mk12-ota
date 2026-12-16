@@ -115,3 +115,12 @@ checks have their payload and header CRCs recalculated first.
 Python also calls the compiled validator on both slots and compares the full
 flash before/after inspection. It verifies erased slots and deliberately damaged
 images. All board IDs used in these fixtures are synthetic.
+
+## Boot selection
+
+The C selection tests cover all valid/invalid A/B combinations and preferences
+A, B, missing, and other invalid integer values. They check the individual slot
+reports and compare the entire fake flash before/after selection. Additional
+cases cover empty storage, absent slot views, wrong board, malformed headers,
+and corruption between repeated calls. Python independently packages both slots
+and exercises the same C selection function through its shared library.

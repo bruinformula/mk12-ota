@@ -38,25 +38,28 @@ def build_and_run_c_tests(sanitize=False):
         flash.install(slot, make_image(slot=slot))
     fixture_path = BUILD / "flash_fixture.bin"
     fixture_path.write_bytes(flash.data)
-    for name in ("test_flash_layout", "test_image_header_layout", "test_crc32", "test_image_parser", "test_slot_validation"):
+    slot_tests = ("test_slot_validation", "test_boot_selection")
+    for name in ("test_flash_layout", "test_image_header_layout", "test_crc32", "test_image_parser", *slot_tests):
         sources = [f"tests/host/{name}.c"]
-        if name in ("test_crc32", "test_image_parser", "test_slot_validation"):
+        if name in ("test_crc32", "test_image_parser", *slot_tests):
             sources.append("protocol/crc32.c")
-        if name in ("test_image_parser", "test_slot_validation"):
+        if name in ("test_image_parser", *slot_tests):
             sources.append("protocol/image_parser.c")
-        if name == "test_slot_validation":
+        if name in slot_tests:
             sources.extend(["bootloader/slot_validation.c", "tests/host/fake_flash.c"])
+        if name == "test_boot_selection":
+            sources.append("bootloader/boot_selection.c")
         executable = BUILD / name
         subprocess.run(["gcc", *FLAGS, *extra_flags, *sources, "-o", str(executable)], cwd=ROOT, check=True)
         arguments = [str(executable)]
-        if name == "test_slot_validation":
+        if name in slot_tests:
             arguments.append(str(fixture_path))
         subprocess.run(arguments, env=environment, check=True)
 
     # Python loads this library in its own process. Sanitizers run on the C
     # executables above; this library provides independent cross-language tests.
     subprocess.run(
-        ["gcc", *FLAGS, "-shared", "-fPIC", "protocol/crc32.c", "protocol/image_parser.c", "bootloader/slot_validation.c",
+        ["gcc", *FLAGS, "-shared", "-fPIC", "protocol/crc32.c", "protocol/image_parser.c", "bootloader/slot_validation.c", "bootloader/boot_selection.c",
          "-o", str(BUILD / "libota_host.so")],
         cwd=ROOT,
         check=True,
@@ -307,6 +310,45 @@ class SlotValidationTests(unittest.TestCase):
             image[-1] ^= 1
             flash.install(slot, image)
             self.assertEqual(self.validate(flash, slot).result, 8)
+
+
+class BootReport(ctypes.Structure):
+    _fields_ = [("choice", ctypes.c_int), ("slot_a", SlotReport), ("slot_b", SlotReport)]
+
+
+class BootSelectionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.library = ctypes.CDLL(str(BUILD / "libota_host.so"))
+        cls.library.ota_boot_choose.argtypes = [SlotView, SlotView, ctypes.c_uint16, ctypes.c_int]
+        cls.library.ota_boot_choose.restype = BootReport
+
+    def test_full_decision_table_on_independent_images(self):
+        for valid_a in (False, True):
+            for valid_b in (False, True):
+                flash = FakeFlash()
+                for slot, valid in enumerate((valid_a, valid_b)):
+                    image = make_image(slot=slot)
+                    if not valid:
+                        image[-1] ^= 1
+                    flash.install(slot, image)
+                before = bytes(flash.data)
+                buffers = [(ctypes.c_uint8 * SLOT_SIZE).from_buffer(flash.slot(slot)) for slot in (0, 1)]
+                views = [SlotView(ctypes.addressof(buffer), SLOT_SIZE) for buffer in buffers]
+                for preference in (0, 1, -1, 2, 255):
+                    with self.subTest(valid_a=valid_a, valid_b=valid_b, preference=preference):
+                        report = self.library.ota_boot_choose(*views, 0x1234, preference)
+                        expected = 2  # Recovery when neither image is valid.
+                        if valid_a and valid_b:
+                            expected = 1 if preference == 1 else 0
+                        elif valid_a:
+                            expected = 0
+                        elif valid_b:
+                            expected = 1
+                        self.assertEqual(report.choice, expected)
+                        self.assertEqual(report.slot_a.result, 0 if valid_a else 8)
+                        self.assertEqual(report.slot_b.result, 0 if valid_b else 8)
+                        self.assertEqual(bytes(flash.data), before)
 
 
 if __name__ == "__main__":

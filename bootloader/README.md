@@ -50,3 +50,18 @@ Review this policy when the production VCU linker configuration changes.
 Run the host suite from the repository root with
 `python3 tests/host/run_tests.py --sanitize`. Python-generated synthetic images
 are inspected by the same C validator intended for hardware integration.
+
+## Portable boot selection
+
+`ota_boot_choose` in `boot_selection.h` validates both supplied slot views every
+time. It returns the selected slot or recovery, together with each validation
+report. Preference 0 tries A first; preference 1 tries B first. Any other value
+represents a missing/invalid preference and defaults to A. A bad preferred slot
+falls back to the other valid slot. Both bad selects recovery.
+
+The caller supplies preference explicitly for this first host deliverable.
+Persistent metadata and its power-loss behavior are subsequent work. On hardware,
+the integration layer must supply views of the correct physical slots, use the
+actual board ID, keep flash stable during inspection/handoff, and jump only after
+a successful choice. Recovery selection is a returned decision; the hardware
+bootloader must implement its CAN/recovery loop and ST-LINK access.
