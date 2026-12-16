@@ -25,3 +25,28 @@ Keep the logic (slot choice, CRC checks, protocol state machine) in plain C file
 FDCAN receive, flash erase/write, slot choice with CRC fallback, jump to app, session timeout.
 
 Reference: bootloader on the `can-flash` branch of mk12-daq-reference (used by bfr-cli). It is single slot, U5/L5 only, has no session timeout, and its stack range check rejects VCU images.
+
+## Portable slot validation
+
+`slot_validation.h` / `slot_validation.c` inspect a full-slot byte view using
+the existing parser and CRC. The caller identifies A/B and supplies the expected
+board ID. A report provides both the slot rejection reason and, for a bad header,
+the parser result. Only `OTA_SLOT_OK` qualifies an image for boot selection.
+
+Checks run in order: readable full-slot view, header, expected board/slot,
+load address, payload length, payload CRC, stack pointer, reset-handler address.
+The payload must contain at least eight bytes and fit the shared slot limit.
+The reset vector must have its Thumb bit set, and its first two-byte instruction
+must fit within the declared payload. Startup checks establish address
+plausibility, not application correctness.
+
+Stack policy follows the locally inspected VCU H725 branch
+`origin/fix/h725-port-timers`, commit `e37898c`, root
+`STM32H725RGVX_FLASH.ld`. DTCM, AXI, D2 and D3 data RAM are accepted. The initial
+stack pointer must be eight-byte aligned, strictly above the region start and at
+or below its end. This permits a descending stack to start at the top of RAM.
+Review this policy when the production VCU linker configuration changes.
+
+Run the host suite from the repository root with
+`python3 tests/host/run_tests.py --sanitize`. Python-generated synthetic images
+are inspected by the same C validator intended for hardware integration.

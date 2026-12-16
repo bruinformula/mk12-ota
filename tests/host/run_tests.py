@@ -23,7 +23,7 @@ from header_fixtures import (
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "host"
-FLAGS = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-UNDEBUG", "-Iprotocol"]
+FLAGS = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-UNDEBUG", "-Iprotocol", "-Ibootloader"]
 
 
 def build_and_run_c_tests(sanitize=False):
@@ -33,20 +33,30 @@ def build_and_run_c_tests(sanitize=False):
     if sanitize:
         extra_flags = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]
         environment["UBSAN_OPTIONS"] = "halt_on_error=1"
-    for name in ("test_flash_layout", "test_image_header_layout", "test_crc32", "test_image_parser"):
+    flash = FakeFlash()
+    for slot in (0, 1):
+        flash.install(slot, make_image(slot=slot))
+    fixture_path = BUILD / "flash_fixture.bin"
+    fixture_path.write_bytes(flash.data)
+    for name in ("test_flash_layout", "test_image_header_layout", "test_crc32", "test_image_parser", "test_slot_validation"):
         sources = [f"tests/host/{name}.c"]
-        if name in ("test_crc32", "test_image_parser"):
+        if name in ("test_crc32", "test_image_parser", "test_slot_validation"):
             sources.append("protocol/crc32.c")
-        if name == "test_image_parser":
+        if name in ("test_image_parser", "test_slot_validation"):
             sources.append("protocol/image_parser.c")
+        if name == "test_slot_validation":
+            sources.extend(["bootloader/slot_validation.c", "tests/host/fake_flash.c"])
         executable = BUILD / name
         subprocess.run(["gcc", *FLAGS, *extra_flags, *sources, "-o", str(executable)], cwd=ROOT, check=True)
-        subprocess.run([str(executable)], env=environment, check=True)
+        arguments = [str(executable)]
+        if name == "test_slot_validation":
+            arguments.append(str(fixture_path))
+        subprocess.run(arguments, env=environment, check=True)
 
     # Python loads this library in its own process. Sanitizers run on the C
     # executables above; this library provides independent cross-language tests.
     subprocess.run(
-        ["gcc", *FLAGS, "-shared", "-fPIC", "protocol/crc32.c", "protocol/image_parser.c",
+        ["gcc", *FLAGS, "-shared", "-fPIC", "protocol/crc32.c", "protocol/image_parser.c", "bootloader/slot_validation.c",
          "-o", str(BUILD / "libota_host.so")],
         cwd=ROOT,
         check=True,
@@ -235,6 +245,68 @@ class FakeFlashTests(unittest.TestCase):
                 make_image(payload=bytes(length))
         with self.assertRaises(ValueError):
             flash.install(0, bytes(SLOT_SIZE + 1))
+
+
+class SlotView(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_void_p), ("size", ctypes.c_size_t)]
+
+
+class SlotReport(ctypes.Structure):
+    _fields_ = [("result", ctypes.c_int), ("header_result", ctypes.c_int), ("header", DecodedHeader)]
+
+
+class SlotValidationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.library = ctypes.CDLL(str(BUILD / "libota_host.so"))
+        cls.library.ota_slot_validate.argtypes = [SlotView, ctypes.c_uint16, ctypes.c_uint8]
+        cls.library.ota_slot_validate.restype = SlotReport
+
+    def validate(self, flash, slot, board=0x1234):
+        view = flash.slot(slot)
+        buffer = (ctypes.c_uint8 * len(view)).from_buffer(view)
+        return self.library.ota_slot_validate(SlotView(ctypes.addressof(buffer), len(view)), board, slot)
+
+    def test_independent_a_b_images_and_full_flash_preservation(self):
+        flash = FakeFlash()
+        for slot in (0, 1):
+            flash.install(slot, make_image(slot=slot))
+        before = bytes(flash.data)
+        for slot in (0, 1):
+            report = self.validate(flash, slot)
+            self.assertEqual(report.result, 0)
+            self.assertEqual(report.header.slot_id, slot)
+            self.assertEqual(report.header.board_id, 0x1234)
+            self.assertEqual(self.validate(flash, slot, board=0x5678).result, 4)
+        self.assertEqual(bytes(flash.data), before)
+
+    def test_rejections_on_both_slots(self):
+        for slot in (0, 1):
+            for offset, value, expected in (
+                (6, 0, 4), (8, 1 - slot, 5), (15, 0, 6),
+                (19, 0, 7), (19, 0xFFFFFFFF, 7), (23, 0, 8),
+            ):
+                with self.subTest(slot=slot, offset=offset, value=value):
+                    flash = FakeFlash()
+                    image = make_image(slot=slot)
+                    if offset == 8:
+                        image[offset] = value
+                    elif offset == 6:
+                        struct.pack_into("<H", image, offset, value)
+                    else:
+                        struct.pack_into("<I", image, offset, value)
+                    image[:1024] = seal_header(image[:1024])
+                    flash.install(slot, image)
+                    self.assertEqual(self.validate(flash, slot).result, expected)
+
+    def test_erased_and_corrupted_slots(self):
+        flash = FakeFlash()
+        for slot in (0, 1):
+            self.assertEqual(self.validate(flash, slot).result, 3)
+            image = make_image(slot=slot)
+            image[-1] ^= 1
+            flash.install(slot, image)
+            self.assertEqual(self.validate(flash, slot).result, 8)
 
 
 if __name__ == "__main__":

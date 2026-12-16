@@ -101,3 +101,17 @@ Fixture tests verify placement, region boundaries, independent CRCs, repeatable
 generation and preservation of the other slot during fixture setup. Installation
 here sets up read tests; it does not simulate hardware erase/write restrictions
 or power loss. The boot logic will only inspect this storage.
+
+## H725 slot validation
+
+`test_slot_validation.c` loads a full fake-flash fixture generated independently
+in Python. It validates A and B, then exercises wrong identity/address, incomplete
+storage, size limits, payload corruption, four data-RAM stack boundaries,
+alignment and Thumb/reset-address bounds. Payload size limits include the
+minimum eight-byte startup prefix, odd lengths, the exact maximum, and values
+that would overflow unchecked arithmetic. Mutations intended to reach startup
+checks have their payload and header CRCs recalculated first.
+
+Python also calls the compiled validator on both slots and compares the full
+flash before/after inspection. It verifies erased slots and deliberately damaged
+images. All board IDs used in these fixtures are synthetic.
