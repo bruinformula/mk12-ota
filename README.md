@@ -2,7 +2,20 @@
 
 Over-the-air firmware updates for the MK12 VCU V2 board: the onboard Raspberry Pi CM5 flashes the STM32H725 over CAN.
 
-Status: structure only. Each folder's README says what goes in it. No code yet.
+Status: portable C CRC, header parsing, H725 slot validation and A/B boot selection
+are implemented with host tests and a fake-flash demonstration. Hardware
+bootloader integration, persistent metadata and Pi/CAN update integration are
+subsequent work. The image format and production board ID await review with Idan.
+
+Run the complete current host suite and demonstration on Linux/WSL with GCC
+and Python 3:
+
+```sh
+python3 tests/host/run_tests.py --sanitize
+```
+
+The demonstration shows preferred-slot boot, fallback after payload corruption,
+and recovery when both images fail. See `tests/host/README.md` for test details.
 
 ## Hardware (VCU V2)
 

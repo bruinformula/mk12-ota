@@ -124,3 +124,53 @@ reports and compare the entire fake flash before/after selection. Additional
 cases cover empty storage, absent slot views, wrong board, malformed headers,
 and corruption between repeated calls. Python independently packages both slots
 and exercises the same C selection function through its shared library.
+
+## First deliverable demonstration and handoff
+
+The single suite command builds the reusable C logic, runs its tests against
+Python-generated fake flash, and executes `demo_boot_selection.c`. Expected
+decisions are:
+
+```text
+Valid A and B, prefer B -> boot B
+Corrupted B, prefer B -> boot A
+Both payloads corrupted -> recovery
+```
+
+Each line also reports the validation result of both slots. A failed expected
+decision or an unexpected flash modification fails the demonstration. To repeat
+only the demonstration after running the suite:
+
+```sh
+./build/host/demo_boot_selection build/host/flash_fixture.bin
+```
+
+### What the implementation does
+
+1. `ota_crc32` / `ota_crc32_update` check bytes using the agreed CRC convention.
+2. `ota_image_header_parse` validates the header's internal format and extracts fields.
+3. `ota_slot_validate` checks identity, slot address, payload and startup values.
+4. `ota_boot_choose` validates both slots and returns A, B or recovery with reasons.
+
+The Python fixtures encode the stored format independently; C tests call the
+same functions intended for the bootloader. The functions require readable,
+stable storage, allocate no heap memory and make no hardware/HAL calls.
+The hardware integration layer can supply memory-mapped flash views and handle
+the returned decision after configuring the actual MCU safely.
+
+### Remaining project work and review decisions
+
+- Idan reviews the draft marker, board assignment, slot encodings, six-byte
+  version, flags, reserved regions, CRC coverage and default-A preference.
+- Confirm the H725 RAM ranges and initial-stack policy against the final VCU build.
+- Persistent metadata must supply the preferred slot and recover across interrupted writes.
+- Flash erase/write protections, power-cut simulation, CAN timeouts, update-state
+  checks and actual application handoff require further implementation/testing.
+- The CAN sender must agree on header-versus-payload CRC coverage and packaged-image
+  lengths when this work is integrated with `feature/ota-can-protocol`.
+- Host-test CI is a follow-up using the same suite command.
+
+The host first deliverable is complete when this suite and demonstration pass.
+The tracker's combined slot/metadata and broad host-test items also include later
+work, so completion of this deliverable should be recorded as progress on those
+items. Freeze items remain pending project review.

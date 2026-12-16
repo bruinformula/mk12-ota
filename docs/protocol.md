@@ -18,3 +18,19 @@ Nothing here is final. To decide:
 The bootloader drops back to booting the app if no command arrives for a timeout (bfr-cli's bootloader has none; add one).
 
 Command and status codes will go in `protocol/`.
+
+## Implemented host image and slot contract
+
+The current draft stored-image format is specified in `docs/flash-layout.md`
+and `protocol/image_header.h`. Header CRC covers the first 1020 header bytes;
+payload CRC covers exactly the declared application bytes after the 1024-byte
+header. Both use the Python `zlib.crc32` convention. Transfer command CRC coverage
+must be reconciled with this distinction during CAN integration.
+
+Portable parsing and slot validation run on fake flash with
+`python3 tests/host/run_tests.py --sanitize`. The boot selector accepts a caller-
+supplied A/B preference, validates both slots and falls back to the other valid
+image. An invalid/missing preference tries A first. Both invalid selects recovery.
+These are read-only decisions; persistent preference storage, transfer command
+integration and the hardware recovery loop are later work. This section records
+the implemented host contract while the wire-command draft above awaits review.

@@ -38,7 +38,7 @@ def build_and_run_c_tests(sanitize=False):
         flash.install(slot, make_image(slot=slot))
     fixture_path = BUILD / "flash_fixture.bin"
     fixture_path.write_bytes(flash.data)
-    slot_tests = ("test_slot_validation", "test_boot_selection")
+    slot_tests = ("test_slot_validation", "test_boot_selection", "demo_boot_selection")
     for name in ("test_flash_layout", "test_image_header_layout", "test_crc32", "test_image_parser", *slot_tests):
         sources = [f"tests/host/{name}.c"]
         if name in ("test_crc32", "test_image_parser", *slot_tests):
@@ -47,7 +47,7 @@ def build_and_run_c_tests(sanitize=False):
             sources.append("protocol/image_parser.c")
         if name in slot_tests:
             sources.extend(["bootloader/slot_validation.c", "tests/host/fake_flash.c"])
-        if name == "test_boot_selection":
+        if name in ("test_boot_selection", "demo_boot_selection"):
             sources.append("bootloader/boot_selection.c")
         executable = BUILD / name
         subprocess.run(["gcc", *FLAGS, *extra_flags, *sources, "-o", str(executable)], cwd=ROOT, check=True)
