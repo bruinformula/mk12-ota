@@ -15,7 +15,10 @@ import sys
 import unittest
 import zlib
 
-from header_fixtures import make_header, seal_header
+from header_fixtures import (
+    FakeFlash, FLASH_SIZE, HEADER_SIZE, SLOT_SIZE,
+    make_header, make_image, seal_header,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -186,6 +189,52 @@ class HeaderParserTests(unittest.TestCase):
         self.assertEqual(output.payload_size, 0xFFFFFFFF)
         self.assertEqual(output.payload_crc, 0xFFFFFFFF)
         self.assertEqual(output.build_time, 0xFFFFFFFF)
+
+
+class FakeFlashTests(unittest.TestCase):
+    def test_empty_flash_is_erased(self):
+        flash = FakeFlash()
+        self.assertEqual(len(flash.data), FLASH_SIZE)
+        self.assertEqual(flash.data, b"\xff" * FLASH_SIZE)
+        self.assertEqual(len(flash.slot(0)), SLOT_SIZE)
+        self.assertEqual(len(flash.slot(1)), SLOT_SIZE)
+
+    def test_images_occupy_only_their_slots(self):
+        flash = FakeFlash()
+        images = [make_image(slot=slot) for slot in (0, 1)]
+        for slot, image in enumerate(images):
+            flash.install(slot, image)
+            self.assertEqual(bytes(flash.slot(slot)[:len(image)]), image)
+            self.assertEqual(bytes(flash.slot(slot)[len(image):]), b"\xff" * (SLOT_SIZE - len(image)))
+        self.assertEqual(flash.data[:128 * 1024], b"\xff" * (128 * 1024))
+        self.assertEqual(flash.data[-128 * 1024:], b"\xff" * (128 * 1024))
+        # Replacing A must preserve every byte in B.
+        before = bytes(flash.slot(1))
+        flash.install(0, make_image(slot=0, payload=b"\x00" * 16))
+        self.assertEqual(bytes(flash.slot(1)), before)
+
+    def test_packaged_image_crcs_and_startup_words(self):
+        for slot in (0, 1):
+            image = make_image(slot=slot)
+            app_base = 0x08020400 if slot == 0 else 0x08080400
+            self.assertEqual(struct.unpack_from("<I", image, 1020)[0], zlib.crc32(image[:1020]))
+            self.assertEqual(struct.unpack_from("<I", image, 19)[0], len(image) - HEADER_SIZE)
+            self.assertEqual(struct.unpack_from("<I", image, 23)[0], zlib.crc32(image[HEADER_SIZE:]))
+            self.assertEqual(struct.unpack_from("<II", image, HEADER_SIZE), (0x24050000, app_base + 9))
+            self.assertEqual(image, make_image(slot=slot))
+
+    def test_fixture_bounds(self):
+        flash = FakeFlash()
+        for slot in (-1, 2):
+            with self.assertRaises(ValueError):
+                flash.slot(slot)
+            with self.assertRaises(ValueError):
+                make_image(slot=slot)
+        for length in (0, 7, SLOT_SIZE - HEADER_SIZE + 1):
+            with self.assertRaises(ValueError):
+                make_image(payload=bytes(length))
+        with self.assertRaises(ValueError):
+            flash.install(0, bytes(SLOT_SIZE + 1))
 
 
 if __name__ == "__main__":

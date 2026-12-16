@@ -89,3 +89,15 @@ Parser success validates the header's internal format. Expected board/slot,
 load address, payload length/CRC, and startup checks belong to the next slot
 validation milestone. The parser never reads application bytes or selects a boot
 slot, and the production VCU board ID remains pending review with Idan.
+
+## Fake flash and complete images
+
+`header_fixtures.py` provides a 1 MiB `FakeFlash` array with A/B memory views,
+initially filled with erased bytes (`0xFF`). `make_image` packages a synthetic
+application with a valid header, payload CRC, initial stack pointer and reset
+address. All images use synthetic board `0x1234`.
+
+Fixture tests verify placement, region boundaries, independent CRCs, repeatable
+generation and preservation of the other slot during fixture setup. Installation
+here sets up read tests; it does not simulate hardware erase/write restrictions
+or power loss. The boot logic will only inspect this storage.
