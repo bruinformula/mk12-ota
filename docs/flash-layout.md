@@ -85,8 +85,11 @@ stored payload CRC before activation and again on boot.
 The 64 reserved signature bytes provide capacity only. Version 1 has no signing
 or signature verification. A future format must define verification and keys
 before using that space. CRC checks detect corruption; they provide no
-authentication. Rejection behavior and C CRC calculations will be implemented
-and tested with the parser under the separate host-test checklist task.
+authentication. `protocol/image_parser.h` exposes the header parser and its
+named rejection results. It checks the internal header format and CRC before
+publishing decoded fields. Expected destination and application payload/startup
+validation remain a separate slot-validation milestone. Host checks run with
+`python3 tests/host/run_tests.py`.
 
 The app must be linked to run from slot + 0x400. A and B use different addresses, so either build two binaries per release or make the app position-independent. Two builds is simpler.
 

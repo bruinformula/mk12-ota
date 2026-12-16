@@ -10,12 +10,22 @@ With Python 3 and GCC installed on Linux/WSL, from the repository root:
 python3 tests/host/run_tests.py
 ```
 
-This builds and runs both layout checks and the C CRC tests, then compares the
-compiled C CRC functions directly against Python's independent `zlib.crc32`.
+This builds and runs both layout checks and the C CRC/parser tests, then compares
+the compiled C functions against Python's independent `zlib.crc32` and header
+fixtures encoded with `struct.pack_into`.
 Checks cover empty input, known CRC values, binary data, payload-size boundaries,
 all split positions in a 256-byte sample, and updates from nonzero previous CRCs.
 An error in compilation or a failed test makes the command return failure.
 Generated binaries and the host-only shared library stay in `build/host`.
+
+Run the C executables with address and undefined-behavior sanitizers:
+
+```sh
+python3 tests/host/run_tests.py --sanitize
+```
+
+The Python cross-language checks load an uninstrumented shared library;
+sanitizers apply to the standalone C tests, including all truncated input lengths.
 
 `ota_crc32` calculates a complete CRC. `ota_crc32_update` continues a previous
 finalized CRC, allowing the bootloader to process chunks without copying an
@@ -36,8 +46,8 @@ gcc -std=c11 -Wall -Wextra -Werror -pedantic -Iprotocol tests/host/test_flash_la
 Expected output: `PASS: flash layout matches the proposed VCU map`.
 The C11 static assertions check values during compilation and stop the build if
 the map is inconsistent or differs from the documented proposal. This checks the
-address map; image parsing, fake-flash slot selection and metadata recovery tests
-are still to be implemented.
+address map. Parser behavior is tested separately below; fake-flash slot selection
+and metadata recovery remain future milestones.
 
 Cover: slot choice, CRC fallback, bad/missing header, oversize image, out-of-order or repeated chunks, timeout, and that the C CRC matches the Python packer.
 
@@ -54,6 +64,28 @@ gcc -std=c11 -Wall -Wextra -Werror -pedantic -Iprotocol tests/host/test_image_he
 Expected output: `PASS: image header layout matches draft format version 1`.
 This compile-time contract test checks every field's location and width, the
 flag values, reserved regions, and header CRC coverage. It also includes the
-shared header twice to check its include guard. Parsing, CRC calculation,
-flag validation and image rejection are separate behavior tests to implement
-with the parser. These layout checks do not establish bootloader behavior.
+shared header twice to check its include guard. Parser behavior tests are
+described below. These layout checks do not establish bootloader behavior.
+
+## Header parser behavior
+
+`ota_image_header_parse(data, available_size, &output)` returns `OTA_HEADER_OK`
+only after checking the length, marker, format, header CRC, known slot encoding,
+flags, reserved bytes and Git text. It reads only the first 1024 bytes and leaves
+the input unchanged. The caller must provide at least `available_size` readable
+bytes, and output storage must not overlap input. NULL arguments are rejected.
+
+On failure, the output structure stays byte-for-byte unchanged. On success,
+`ota_image_header` contains native numeric values and a NUL-terminated Git prefix.
+Its C memory layout is independent of the stored header's byte layout.
+
+The C tests cover every truncated length with an exact-sized allocation, every
+single-byte corruption, all 256 flag and slot values, every reserved byte,
+unaligned input and output preservation. Python generates valid A/B headers with
+the synthetic board ID `0x1234`, verifies every decoded field, recomputes CRCs to
+exercise individual rejection rules, and checks unsigned numeric limits.
+
+Parser success validates the header's internal format. Expected board/slot,
+load address, payload length/CRC, and startup checks belong to the next slot
+validation milestone. The parser never reads application bytes or selects a boot
+slot, and the production VCU board ID remains pending review with Idan.
